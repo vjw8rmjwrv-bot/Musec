@@ -8,60 +8,60 @@ enum Tab: CaseIterable {
 
 func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { min(max(v, lo), hi) }
 func timeString(_ t: Double) -> String { let s = Int(max(t, 0)); return String(format: "%02d:%02d", s / 60, s % 60) }
+func durationText(_ t: Double) -> String {
+    let s = Int(max(t, 0))
+    if s >= 3600 { return "\(s / 3600)h \((s % 3600) / 60)m" }
+    if s >= 60 { return "\(s / 60)m \(s % 60)s" }
+    return "\(s)s"
+}
+
+/// Scales the whole interface (Display Zoom).
+struct Zoomed<Content: View>: View {
+    let scale: Double
+    let content: Content
+    init(scale: Double, @ViewBuilder content: () -> Content) {
+        self.scale = scale
+        self.content = content()
+    }
+    var body: some View {
+        GeometryReader { g in
+            content
+                .frame(width: g.size.width / CGFloat(scale), height: g.size.height / CGFloat(scale))
+                .scaleEffect(scale, anchor: .topLeading)
+        }
+    }
+}
 
 struct MainView: View {
     @EnvironmentObject var library: Library
     @EnvironmentObject var player: Player
     @EnvironmentObject var theme: Theme
     @StateObject private var orient = Orientation()
+    @StateObject private var free = FreeSim()
     @State private var tab: Tab = .lists
     @State private var showSearch = false
     @State private var showNowPlaying = false
-    @StateObject private var free = FreeSim()
+    @State private var showReorder = false
     @State private var frames: [String: CGRect] = [:]
     @AppStorage("extras.nogravity") private var noGrav = false
     @AppStorage("pet.on") private var petOn = false
+    @AppStorage("ui.zoom") private var zoom = 1.0
+
+    private func scaled(_ r: CGRect) -> CGRect {
+        let z = CGFloat(zoom)
+        return CGRect(x: r.minX * z, y: r.minY * z, width: r.width * z, height: r.height * z)
+    }
     private var platforms: [CGRect] {
-        free.active ? [] : ["tabbar", "mini", "controls"].compactMap { frames[$0] }
+        if free.active { return [] }
+        return ["tabbar", "mini", "btn0", "btn1", "btn2"].compactMap { frames[$0] }.map { scaled($0) }
     }
 
     var body: some View {
         ZStack {
             BackgroundLayer(angle: orient.angle)
-            VStack(spacing: 0) {
-                ZStack {
-                    switch tab {
-                    case .lists: CoverFlow(songs: library.songs, angle: orient.angle)
-                    case .library: LibraryView()
-                    case .importer: ImportView()
-                    case .settings: SettingsView()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .reportFrame("content").freeFall("content")
-
-                if tab == .lists { controls.reportFrame("controls").freeFall("controls") }
-                if player.current != nil {
-                    MiniPlayer(showNowPlaying: $showNowPlaying).reportFrame("mini")
-                        .padding(.horizontal, 12).padding(.bottom, 6).freeFall("mini")
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                TabBar(tab: $tab, angle: orient.angle).reportFrame("tabbar").freeFall("tabbar")
-            }
-            ParticleView(platforms: platforms)
+            Zoomed(scale: zoom) { foreground }
+            ParticleView()
             if petOn { PetOverlay(platforms: platforms) }
-            if free.active {
-                VStack {
-                    Button { free.restore() } label: {
-                        Label("Restore UI", systemImage: "arrow.uturn.backward")
-                            .font(.system(size: 15, weight: .semibold))
-                            .padding(.horizontal, 16).padding(.vertical, 9)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    .padding(.top, 8)
-                    Spacer()
-                }
-            }
         }
         .coordinateSpace(name: "ui")
         .onPreferenceChange(UIFrameKey.self) { f in
@@ -69,14 +69,16 @@ struct MainView: View {
         }
         .background(GeometryReader { g in
             Color.clear
-                .onAppear { free.screen = g.size }
-                .onChange(of: g.size) { _, s in free.screen = s }
+                .onAppear { free.screen = CGSize(width: g.size.width / CGFloat(zoom), height: g.size.height / CGFloat(zoom)) }
+                .onChange(of: g.size) { _, s in free.screen = CGSize(width: s.width / CGFloat(zoom), height: s.height / CGFloat(zoom)) }
+                .onChange(of: zoom) { _, nz in free.screen = CGSize(width: g.size.width / CGFloat(nz), height: g.size.height / CGFloat(nz)) }
         })
         .environmentObject(free)
         .onAppear { free.enabled = noGrav }
         .onChange(of: noGrav) { _, on in free.enabled = on }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.current != nil)
         .sheet(isPresented: $showSearch) { SearchView() }
+        .sheet(isPresented: $showReorder) { ReorderView() }
         .sheet(isPresented: $showNowPlaying) {
             NowPlayingView()
                 .presentationDetents([.fraction(0.92)])
@@ -85,18 +87,105 @@ struct MainView: View {
         }
     }
 
-    private var controls: some View {
-        HStack {
-            Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
-            Spacer()
-            Button { player.toggle(list: library.songs) } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill") }
-            Spacer()
-            Button { player.shuffle(list: library.songs) } label: { Image(systemName: "shuffle") }
+    private var foreground: some View {
+        VStack(spacing: 0) {
+            if tab == .lists { TopBar(showReorder: $showReorder) }
+            ZStack {
+                switch tab {
+                case .lists: CoverFlow(songs: library.songs, angle: orient.angle)
+                case .library: LibraryView()
+                case .importer: ImportView()
+                case .settings: SettingsView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if tab == .lists { controls }
+            if player.current != nil {
+                MiniPlayer(showNowPlaying: $showNowPlaying).reportFrame("mini")
+                    .padding(.horizontal, 12).padding(.bottom, 12).freeFall("mini")
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            TabBar(tab: $tab, angle: orient.angle)
         }
-        .font(.system(size: 22, weight: .semibold))
-        .foregroundStyle(theme.accent)
-        .rotationEffect(.degrees(0))
-        .padding(.horizontal, 44).padding(.vertical, 12)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            controlBox("magnifyingglass", 0) { showSearch = true }
+            controlBox(player.isPlaying ? "pause.fill" : "play.fill", 1) { player.toggle(list: library.songs) }
+            controlBox("shuffle", 2) { player.shuffle(list: library.songs) }
+        }
+        .padding(.horizontal, 12).padding(.bottom, 12)
+    }
+
+    private func controlBox(_ icon: String, _ i: Int, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(theme.accent)
+                .rotationEffect(.degrees(orient.angle))
+                .animation(.easeInOut(duration: 0.35), value: orient.angle)
+                .frame(maxWidth: .infinity)
+                .frame(height: 60)
+                .background(Color(white: 0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .reportFrame("btn\(i)").freeFall("btn\(i)")
+    }
+}
+
+struct TopBar: View {
+    @EnvironmentObject var theme: Theme
+    @AppStorage("topbar.text") private var text = ""
+    @Binding var showReorder: Bool
+
+    var body: some View {
+        ZStack {
+            theme.topBar
+                .background(alignment: .top) { theme.topBar.frame(height: 400).offset(y: -400) }   // runs off the top of the screen
+                .reportFrame("topbar").freeFall("topbar")
+            if !text.isEmpty {
+                Text(text)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .padding(.horizontal, 70)
+                    .reportFrame("toptext").freeFall("toptext")
+            }
+            HStack {
+                Spacer()
+                Menu {
+                    Button { showReorder = true } label: { Label("Reorder", systemImage: "arrow.up.arrow.down") }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 42, height: 42)
+                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .reportFrame("topbtn").freeFall("topbtn")
+            }
+            .padding(.horizontal, 12)
+        }
+        .frame(height: 58)
+    }
+}
+
+struct ReorderView: View {
+    @EnvironmentObject var library: Library
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(library.songs) { s in SongRow(song: s) }
+                    .onMove { library.songs.move(fromOffsets: $0, toOffset: $1) }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Reorder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
     }
 }
 
@@ -106,7 +195,7 @@ struct TabBar: View {
     @EnvironmentObject var theme: Theme
     var body: some View {
         HStack {
-            ForEach(Tab.allCases, id: \.self) { t in
+            ForEach(Array(Tab.allCases.enumerated()), id: \.offset) { i, t in
                 Button { tab = t } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.icon).font(.system(size: 22))
@@ -117,11 +206,18 @@ struct TabBar: View {
                     .foregroundStyle(tab == t ? theme.accent : Color.gray)
                     .frame(maxWidth: .infinity)
                 }
+                .reportFrame("tab\(i)").freeFall("tab\(i)")
             }
         }
         .padding(.top, 8).padding(.bottom, 4)
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.1)).frame(height: 0.5) }
+        .background { barBackground }
+    }
+
+    private var barBackground: some View {
+        Rectangle().fill(.ultraThinMaterial)
+            .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.1)).frame(height: 0.5) }
+            .background(alignment: .bottom) { Rectangle().fill(.ultraThinMaterial).frame(height: 300).offset(y: 300) }
+            .reportFrame("tabbar").freeFall("tabbar")
     }
 }
 
@@ -177,16 +273,19 @@ struct CoverFlow: View {
             let c = min(max(Int(pos.rounded()), 0), songs.count - 1)
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
+                Spacer().frame(height: 40)
                 ZStack {
                     ForEach(max(0, c - 5)...min(songs.count - 1, c + 5), id: \.self) { i in cover(i, size: size) }
                 }
                 .frame(width: w, height: size * 1.5)
+                .reportFrame("covers").freeFall("covers")
                 Spacer().frame(height: 14)
                 VStack(spacing: 4) {
                     Text(songs[c].title).font(.system(size: 20, weight: .bold)).lineLimit(1)
                     Text(songs[c].artist).font(.system(size: 16)).foregroundStyle(.gray).lineLimit(1)
                 }
                 .padding(.horizontal, 24)
+                .reportFrame("label").freeFall("label")
                 Spacer(minLength: 0)
             }
             .frame(width: w, height: h)
@@ -241,7 +340,7 @@ struct MiniPlayer: View {
     var body: some View {
         HStack(spacing: 12) {
             Button { showNowPlaying = true } label: {
-                CoverArt(song: player.current).frame(width: 46, height: 46).clipShape(Circle())
+                CoverArt(song: player.current).frame(width: 52, height: 52).clipShape(Circle())
             }.buttonStyle(.plain)
             Text(player.current?.title ?? "")
                 .font(.system(size: 17, weight: .semibold))
@@ -256,10 +355,10 @@ struct MiniPlayer: View {
             }
             .font(.system(size: 22)).foregroundStyle(.white)
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Color(white: 0.12).opacity(0.7), in: Capsule())
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Color(white: 0.12).opacity(0.75), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
     }
 }
 
@@ -285,12 +384,17 @@ struct SearchView: View {
 
 struct SongRow: View {
     let song: Song
+    var trailing: String? = nil
     var body: some View {
         HStack(spacing: 12) {
             CoverArt(song: song).frame(width: 46, height: 46).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).font(.system(size: 17)).lineLimit(1)
                 Text(song.artist).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let trailing {
+                Spacer()
+                Text(trailing).font(.system(size: 14)).foregroundStyle(.secondary).monospacedDigit()
             }
         }
     }

@@ -93,7 +93,6 @@ final class ParticleSim {
     struct P { var x: Double; var y: Double; var phase: Double; var rot: Double; var k: Double }
     var items: [P] = []
     var last: TimeInterval = 0
-    var depth = 0.0
 
     private func spawn(_ size: CGSize, anywhere: Bool) -> P {
         P(x: .random(in: 0...max(1, size.width)), y: anywhere ? .random(in: 0...max(1, size.height)) : -20,
@@ -103,8 +102,6 @@ final class ParticleSim {
     func update(now: TimeInterval, size: CGSize, kind: String, p: PParams) {
         let dt = last == 0 ? 0 : min(0.05, now - last)
         last = now
-        if kind == "snow" { depth = min(10 * sqrt(p.size), depth + dt * 0.35 * (p.amount / 120) * p.opacity) }
-        else { depth = max(0, depth - dt * 3) }
         let n = Int(p.amount)
         while items.count < n { items.append(spawn(size, anywhere: true)) }
         if items.count > n { items.removeLast(items.count - n) }
@@ -124,26 +121,6 @@ final class ParticleSim {
             if q.x > size.width + 20 { q.x = -20 } else if q.x < -20 { q.x = size.width + 20 }
             items[i] = q
         }
-    }
-
-    func drawCaps(_ gc: inout GraphicsContext, _ rects: [CGRect], color: Color, opacity: Double) {
-        guard depth > 0.3 else { return }
-        var path = Path()
-        for r in rects {
-            let inset = min(r.height / 2, 22.0)
-            let x0 = r.minX + inset, x1 = r.maxX - inset
-            guard x1 > x0 else { continue }
-            path.move(to: CGPoint(x: x0, y: r.minY + 1))
-            var x = x0
-            while x <= x1 {
-                let n = 0.65 + 0.35 * sin(x * 0.09 + 1.3) * cos(x * 0.043)
-                path.addLine(to: CGPoint(x: x, y: r.minY - depth * n))
-                x += 5
-            }
-            path.addLine(to: CGPoint(x: x1, y: r.minY + 1))
-            path.closeSubpath()
-        }
-        gc.fill(path, with: .color(color.opacity(min(1, opacity + 0.1))))
     }
 
     func draw(_ gc: inout GraphicsContext, kind: String, p: PParams, color: Color, symbol: GraphicsContext.ResolvedSymbol?) {
@@ -191,9 +168,7 @@ final class ParticleSim {
 
 struct ParticleView: View {
     @EnvironmentObject var ps: ParticleSettings
-    let platforms: [CGRect]
     @State private var sim = ParticleSim()
-    init(platforms: [CGRect] = []) { self.platforms = platforms }
     var body: some View {
         if ps.state.kind != "off", let p = ps.state.params[ps.state.kind] {
             let kind = ps.state.kind
@@ -201,7 +176,6 @@ struct ParticleView: View {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
                 Canvas { gc, size in
                     sim.update(now: tl.date.timeIntervalSinceReferenceDate, size: size, kind: kind, p: p)
-                    if kind == "snow" { sim.drawCaps(&gc, platforms, color: color, opacity: p.opacity) }
                     let sym = gc.resolveSymbol(id: 0)
                     sim.draw(&gc, kind: kind, p: p, color: color, symbol: sym)
                 } symbols: {

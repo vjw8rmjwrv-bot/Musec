@@ -25,6 +25,7 @@ struct Song: Identifiable, Codable, Equatable {
     var coverName: String?
     var isFavourite = false
     var plays = 0
+    var playTime: Double? = nil
     var url: URL { Paths.songs.appendingPathComponent(fileName) }
     var isVideo: Bool { ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) }
 }
@@ -68,11 +69,13 @@ final class Theme: ObservableObject {
     @Published var background: Color { didSet { UserDefaults.standard.set(background.hex, forKey: "bg") } }
     @Published var bgKind: String { didSet { UserDefaults.standard.set(bgKind, forKey: "bgKind") } }
     @Published var bgVersion = 0
+    @Published var topBar: Color { didSet { UserDefaults.standard.set(topBar.hex, forKey: "topbar") } }
     func setBG(_ k: String) { bgKind = k; bgVersion += 1 }
     init() {
         accent = Color(hex: UserDefaults.standard.string(forKey: "accent") ?? "FFFFFF")
         background = Color(hex: UserDefaults.standard.string(forKey: "bg") ?? "000000")
         bgKind = UserDefaults.standard.string(forKey: "bgKind") ?? "color"
+        topBar = Color(hex: UserDefaults.standard.string(forKey: "topbar") ?? "1C1C1E")
     }
 }
 
@@ -104,6 +107,9 @@ final class Library: ObservableObject {
     }
     func addPlay(_ s: Song) {
         if let i = songs.firstIndex(where: { $0.id == s.id }) { songs[i].plays += 1 }
+    }
+    func addTime(_ id: UUID, _ secs: Double) {
+        if let i = songs.firstIndex(where: { $0.id == id }) { songs[i].playTime = (songs[i].playTime ?? 0) + secs }
     }
     func remove(_ s: Song) {
         try? FileManager.default.removeItem(at: s.url)

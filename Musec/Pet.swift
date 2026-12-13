@@ -69,11 +69,11 @@ final class PetSim {
         if vy >= 0 {
             var top: Double?
             for p in platforms {
-    let t0 = Double(p.minY)
-    if x > Double(p.minX) && x < Double(p.maxX) && prevFeet <= t0 + 3 && y + r >= t0 {
-        top = min(top ?? t0, t0)
-    }
-}
+                let t0 = Double(p.minY)
+                if x > Double(p.minX) && x < Double(p.maxX) && prevFeet <= t0 + 3 && y + r >= t0 {
+                    top = min(top ?? t0, t0)
+                }
+            }
             if let t = top { land(t - r) }
         }
         if y + r >= screen.height { land(screen.height - r) }
@@ -166,8 +166,8 @@ struct PetOverlay: View {
             .scaleEffect(sim.held ? 1.12 : 1)
             .offset(y: bob)
             .frame(width: size, height: size)
-            .overlay(alignment: .top) { bubble(now) }
             .contentShape(Rectangle())
+            .overlay { bubble(now).offset(y: -(size / 2 + 26)).allowsHitTesting(false) }
     }
 
     @ViewBuilder private func bubble(_ now: Double) -> some View {
@@ -179,7 +179,6 @@ struct PetOverlay: View {
                 Image(systemName: "arrowtriangle.down.fill").font(.system(size: 9)).foregroundStyle(.white).offset(y: -1)
             }
             .fixedSize()
-            .alignmentGuide(.top) { $0[.bottom] + 4 }
             .opacity(min(1, (sim.bubbleUntil - now) * 4))
         }
     }

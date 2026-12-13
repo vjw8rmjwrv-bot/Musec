@@ -33,6 +33,9 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.35), value: userName.isEmpty)
         .tint(theme.accent)
-        .onAppear { player.onPlay = { library.addPlay($0) } }
+        .onAppear {
+            player.onPlay = { library.addPlay($0) }
+            player.onTime = { library.addTime($0, $1) }
+        }
     }
 }

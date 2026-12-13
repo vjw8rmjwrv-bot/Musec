@@ -17,10 +17,9 @@ extension View {
     func freeFall(_ id: String) -> some View { modifier(FreeFall(id: id)) }
 }
 
-/// Drives the "No Gravity" mode: UI blocks fall and slide with the device's tilt.
+/// "No Gravity": flick the phone to unanchor every UI object; flick again and they spring back.
 final class FreeSim: ObservableObject {
     @Published var active = false
-    @Published var restoring = false
     @Published var enabled = false {
         didSet { enabled ? startMotion() : stopMotion() }
     }
@@ -28,9 +27,11 @@ final class FreeSim: ObservableObject {
     var screen = CGSize(width: 390, height: 780)
     var gravity = CGVector(dx: 0, dy: 1)
 
-    private struct B { var x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, a = 0.0, w = 0.0 }
+    private struct B { var x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, a = 0.0, w = 0.0, gm = 1.0 }
     private var bodies: [String: B] = [:]
     private var last: TimeInterval = 0
+    private var restoring = false
+    private var lastToggle: TimeInterval = 0
     private let motion = CMMotionManager()
 
     private func startMotion() {
@@ -40,8 +41,10 @@ final class FreeSim: ObservableObject {
             guard let self, let m else { return }
             self.gravity = CGVector(dx: m.gravity.x, dy: -m.gravity.y)
             let a = m.userAcceleration
-            if !self.active, sqrt(a.x * a.x + a.y * a.y + a.z * a.z) > 2.2 {
-                self.trigger(CGVector(dx: a.x, dy: -a.y))
+            let now = Date().timeIntervalSinceReferenceDate
+            if sqrt(a.x * a.x + a.y * a.y + a.z * a.z) > 2.2, now - self.lastToggle > 1.2, !self.restoring {
+                self.lastToggle = now
+                if self.active { self.restoring = true } else { self.trigger(CGVector(dx: a.x, dy: -a.y)) }
             }
         }
     }
@@ -55,15 +58,14 @@ final class FreeSim: ObservableObject {
         bodies = [:]
         for id in frames.keys {
             var b = B()
-            b.vx = k.dx * 500 + .random(in: -250...250)
-            b.vy = k.dy * 500 + .random(in: -250...250)
-            b.w = .random(in: -1...1)
+            b.vx = k.dx * 500 + .random(in: -300...300)
+            b.vy = k.dy * 500 + .random(in: -300...300) - 150
+            b.w = .random(in: -1.5...1.5)
+            b.gm = .random(in: 0.8...1.2)
             bodies[id] = b
         }
         last = 0; restoring = false; active = true
     }
-
-    func restore() { if active { restoring = true } }
 
     func state(_ id: String, now: TimeInterval) -> (x: Double, y: Double, a: Double) {
         guard active else { return (0, 0, 0) }
@@ -79,17 +81,20 @@ final class FreeSim: ObservableObject {
         for (id, var b) in bodies {
             guard let f = frames[id] else { continue }
             if restoring {
-                let k = min(1, dt * 9)
-                b.x -= b.x * k; b.y -= b.y * k; b.a -= b.a * k
-                b.vx = 0; b.vy = 0; b.w = 0
+                // damped spring back to the original spot, with a little rebound
+                let k = 140.0, c = 12.0
+                b.vx += (-k * b.x - c * b.vx) * dt
+                b.vy += (-k * b.y - c * b.vy) * dt
+                b.w += (-k * b.a - c * b.w) * dt
+                b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt
             } else {
-                b.vx += gravity.dx * g * dt
-                b.vy += gravity.dy * g * dt
+                b.vx += gravity.dx * g * b.gm * dt
+                b.vy += gravity.dy * g * b.gm * dt
                 b.vx *= 1 - 0.3 * dt; b.vy *= 1 - 0.3 * dt
                 b.x += b.vx * dt; b.y += b.vy * dt
                 b.a += b.w * dt; b.w *= 1 - 1.5 * dt
-                let minX = -f.minX, maxX = screen.width - f.maxX
-                let minY = -f.minY, maxY = screen.height - f.maxY
+                let minX = Double(-f.minX), maxX = Double(screen.width - f.maxX)
+                let minY = Double(-f.minY), maxY = Double(screen.height - f.maxY)
                 if b.x < minX { b.x = minX; b.vx = abs(b.vx) * 0.55; b.w += b.vy * 0.0004 }
                 else if b.x > maxX { b.x = maxX; b.vx = -abs(b.vx) * 0.55; b.w -= b.vy * 0.0004 }
                 if b.y < minY { b.y = minY; b.vy = abs(b.vy) * 0.55; b.w += b.vx * 0.0004 }
@@ -97,7 +102,7 @@ final class FreeSim: ObservableObject {
             }
             bodies[id] = b
         }
-        if restoring, bodies.values.allSatisfy({ abs($0.x) < 0.5 && abs($0.y) < 0.5 && abs($0.a) < 0.01 }) {
+        if restoring, bodies.values.allSatisfy({ abs($0.x) < 0.6 && abs($0.y) < 0.6 && abs($0.vx) < 8 && abs($0.vy) < 8 && abs($0.a) < 0.01 }) {
             DispatchQueue.main.async { self.active = false; self.restoring = false; self.bodies = [:] }
         }
     }

@@ -15,6 +15,7 @@ final class Player: ObservableObject {
         didSet { applyBands(); UserDefaults.standard.set(bands.map { Double($0) }, forKey: "eq") }
     }
     var onPlay: ((Song) -> Void)?
+    var onTime: ((UUID, Double) -> Void)?
     let video = AVPlayer()
 
     static let freqs: [Float] = [60, 230, 910, 3600, 14000]
@@ -26,6 +27,8 @@ final class Player: ObservableObject {
     private var startOffset = 0.0
     private var gen = 0
     private var timer: Timer?
+    private var pending = 0.0
+    private var lastTick = Date()
 
     init() {
         let saved = (UserDefaults.standard.array(forKey: "eq") as? [Double])?.map { Float($0) }
@@ -52,7 +55,13 @@ final class Player: ObservableObject {
         start(song)
     }
 
+    private func flushTime() {
+        if pending > 0, let id = current?.id { onTime?(id, pending) }
+        pending = 0
+    }
+
     private func start(_ song: Song) {
+        flushTime()
         guard let f = try? AVAudioFile(forReading: song.url) else { return }
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playback)
@@ -125,7 +134,7 @@ final class Player: ObservableObject {
             return
         }
         if isPlaying {
-            node.pause(); video.pause(); isPlaying = false; stopTimer()
+            flushTime(); node.pause(); video.pause(); isPlaying = false; stopTimer()
         } else {
             if !engine.isRunning { try? engine.start() }
             node.play()
@@ -169,6 +178,7 @@ final class Player: ObservableObject {
 
     private func startTimer() {
         stopTimer()
+        lastTick = Date()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -177,6 +187,10 @@ final class Player: ObservableObject {
 
     private func tick() {
         guard isPlaying else { return }
+        let n = Date()
+        pending += min(1, n.timeIntervalSince(lastTick))
+        lastTick = n
+        if pending >= 5 { flushTime() }
         if let nt = node.lastRenderTime, let pt = node.playerTime(forNodeTime: nt), pt.sampleRate > 0 {
             currentTime = min(duration, max(0, startOffset + Double(pt.sampleTime) / pt.sampleRate))
         }

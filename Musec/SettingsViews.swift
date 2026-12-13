@@ -140,10 +140,29 @@ struct ParticlesSettingsView: View {
 struct SettingsView: View {
     @EnvironmentObject var theme: Theme
     @AppStorage("userName") private var userName = ""
+    @AppStorage("topbar.text") private var barText = ""
+    @AppStorage("ui.zoom") private var zoom = 1.0
+    @State private var zoomDraft = 1.0
     @State private var confirmReset = false
     var body: some View {
         NavigationStack {
             Form {
+                Section("Display") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Display Zoom")
+                            Spacer()
+                            Text("\(Int(zoomDraft * 100))%").foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 12) {
+                            Text("A").font(.system(size: 13))
+                            Slider(value: $zoomDraft, in: 0.85...1.3, step: 0.05) { editing in
+                                if !editing { zoom = zoomDraft }
+                            }
+                            Text("A").font(.system(size: 24))
+                        }
+                    }
+                }
                 Section("Appearance") {
                     ColorPicker(selection: $theme.accent, supportsOpacity: false) {
                         Label { Text("Accent Color") } icon: { SettingsIcon(name: "paintpalette.fill", color: .blue) }
@@ -158,6 +177,15 @@ struct SettingsView: View {
                         Label { Text("Extras") } icon: { SettingsIcon(name: "sparkles", color: .purple) }
                     }
                 }
+                Section("Top Bar") {
+                    ColorPicker(selection: $theme.topBar, supportsOpacity: false) {
+                        Label { Text("Top Bar Color") } icon: { SettingsIcon(name: "rectangle.topthird.inset.filled", color: .gray) }
+                    }
+                    HStack {
+                        Label { Text("Top Bar Text") } icon: { SettingsIcon(name: "textformat", color: .orange) }
+                        TextField("None", text: $barText).multilineTextAlignment(.trailing)
+                    }
+                }
                 Section {
                     Button(role: .destructive) { confirmReset = true } label: {
                         Label { Text("Reset Name") } icon: { SettingsIcon(name: "person.crop.circle.badge.xmark", color: .red) }
@@ -165,6 +193,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .onAppear { zoomDraft = zoom }
             .confirmationDialog("Reset your name?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Reset Name", role: .destructive) { userName = "" }
             }

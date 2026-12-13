@@ -68,9 +68,12 @@ final class PetSim {
         grounded = false
         if vy >= 0 {
             var top: Double?
-            for p in platforms where x > p.minX && x < p.maxX && prevFeet <= p.minY + 3 && y + r >= p.minY {
-                top = min(top ?? p.minY, p.minY)
-            }
+            for p in platforms {
+    let t0 = Double(p.minY)
+    if x > Double(p.minX) && x < Double(p.maxX) && prevFeet <= t0 + 3 && y + r >= t0 {
+        top = min(top ?? t0, t0)
+    }
+}
             if let t = top { land(t - r) }
         }
         if y + r >= screen.height { land(screen.height - r) }

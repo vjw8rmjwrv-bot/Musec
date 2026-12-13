@@ -142,6 +142,8 @@ struct SettingsView: View {
     @AppStorage("userName") private var userName = ""
     @AppStorage("topbar.text") private var barText = ""
     @AppStorage("ui.zoom") private var zoom = 1.0
+    @AppStorage("btn.size") private var btnSize = 1.0
+    @AppStorage("btn.look") private var btnLook = 1.0
     @State private var zoomDraft = 1.0
     @State private var confirmReset = false
     var body: some View {
@@ -163,7 +165,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Section("Appearance") {
+                Section("Style") {
                     ColorPicker(selection: $theme.accent, supportsOpacity: false) {
                         Label { Text("Accent Color") } icon: { SettingsIcon(name: "paintpalette.fill", color: .blue) }
                     }
@@ -184,6 +186,50 @@ struct SettingsView: View {
                     HStack {
                         Label { Text("Top Bar Text") } icon: { SettingsIcon(name: "textformat", color: .orange) }
                         TextField("None", text: $barText).multilineTextAlignment(.trailing)
+                    }
+                }
+                Section("Buttons") {
+                    ZStack {
+                        LinearGradient(colors: [.purple, .orange, .teal], startPoint: .leading, endPoint: .trailing)
+                        HStack(spacing: 10) {
+                            ForEach(["magnifyingglass", "play.fill", "shuffle"], id: \.self) { n in
+                                Image(systemName: n)
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundStyle(theme.accent)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 48)
+                                    .background(ButtonBackground(look: btnLook, radius: 12))
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .frame(height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Button Size")
+                            Spacer()
+                            Text("\(Int(btnSize * 100))%").foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 12) {
+                            Image(systemName: "square.fill").font(.system(size: 10))
+                            Slider(value: $btnSize, in: 0.6...1.5, step: 0.05)
+                            Image(systemName: "square.fill").font(.system(size: 22))
+                        }
+                    }
+                    ColorPicker(selection: $theme.btnColor, supportsOpacity: false) {
+                        Label { Text("Buttons Color") } icon: { SettingsIcon(name: "paintbrush.fill", color: .pink) }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Appearance")
+                        HStack(spacing: 12) {
+                            Image(systemName: "circle.dotted")
+                            Slider(value: $btnLook, in: 0...1)
+                            Image(systemName: "circle.fill")
+                        }
+                        Text("Left: translucent and tinted. Right: flat colour.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Section {

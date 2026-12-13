@@ -56,7 +56,7 @@ final class FreeSim: ObservableObject {
     private func trigger(_ k: CGVector) {
         guard enabled, !active, !frames.isEmpty else { return }
         bodies = [:]
-        for id in frames.keys {
+        for id in frames.keys where id != "tabbar" && id != "topbar" {
             var b = B()
             b.vx = k.dx * 500 + .random(in: -300...300)
             b.vy = k.dy * 500 + .random(in: -300...300) - 150

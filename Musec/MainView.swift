@@ -46,6 +46,8 @@ struct MainView: View {
     @AppStorage("extras.nogravity") private var noGrav = false
     @AppStorage("pet.on") private var petOn = false
     @AppStorage("ui.zoom") private var zoom = 1.0
+    @AppStorage("btn.size") private var btnSize = 1.0
+    @AppStorage("btn.look") private var btnLook = 1.0
 
     private func scaled(_ r: CGRect) -> CGRect {
         let z = CGFloat(zoom)
@@ -59,6 +61,7 @@ struct MainView: View {
     var body: some View {
         ZStack {
             BackgroundLayer(angle: orient.angle)
+            if tab != .lists { Color.black.ignoresSafeArea() }   // other tabs keep a solid page behind the widget and tab bar
             Zoomed(scale: zoom) { foreground }
             ParticleView()
             if petOn { PetOverlay(platforms: platforms) }
@@ -77,6 +80,7 @@ struct MainView: View {
         .onAppear { free.enabled = noGrav }
         .onChange(of: noGrav) { _, on in free.enabled = on }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.current != nil)
+        .animation(.easeInOut(duration: 0.2), value: tab)
         .sheet(isPresented: $showSearch) { SearchView() }
         .sheet(isPresented: $showReorder) { ReorderView() }
         .sheet(isPresented: $showNowPlaying) {
@@ -111,24 +115,26 @@ struct MainView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 12) {
+        let extra = CGFloat(max(0, 1 - btnSize)) * 160 / CGFloat(zoom)
+        return HStack(spacing: 12) {
             controlBox("magnifyingglass", 0) { showSearch = true }
             controlBox(player.isPlaying ? "pause.fill" : "play.fill", 1) { player.toggle(list: library.songs) }
             controlBox("shuffle", 2) { player.shuffle(list: library.songs) }
         }
-        .padding(.horizontal, 12).padding(.bottom, 12)
+        .padding(.horizontal, 12 + extra).padding(.bottom, 12)
     }
 
     private func controlBox(_ icon: String, _ i: Int, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let k = CGFloat(btnSize) / CGFloat(zoom)   // cancels Display Zoom so the size setting is independent
+        return Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 22 * k, weight: .semibold))
                 .foregroundStyle(theme.accent)
                 .rotationEffect(.degrees(orient.angle))
                 .animation(.easeInOut(duration: 0.35), value: orient.angle)
                 .frame(maxWidth: .infinity)
-                .frame(height: 60)
-                .background(Color(white: 0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .frame(height: 60 * k)
+                .background(ButtonBackground(look: btnLook, radius: 14 * k))
         }
         .buttonStyle(.plain)
         .reportFrame("btn\(i)").freeFall("btn\(i)")
@@ -144,7 +150,7 @@ struct TopBar: View {
         ZStack {
             theme.topBar
                 .background(alignment: .top) { theme.topBar.frame(height: 400).offset(y: -400) }   // runs off the top of the screen
-                .reportFrame("topbar").freeFall("topbar")
+                .reportFrame("topbar")
             if !text.isEmpty {
                 Text(text)
                     .font(.system(size: 18, weight: .semibold))
@@ -217,7 +223,7 @@ struct TabBar: View {
         Rectangle().fill(.ultraThinMaterial)
             .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.1)).frame(height: 0.5) }
             .background(alignment: .bottom) { Rectangle().fill(.ultraThinMaterial).frame(height: 300).offset(y: 300) }
-            .reportFrame("tabbar").freeFall("tabbar")
+            .reportFrame("tabbar")
     }
 }
 
@@ -356,9 +362,9 @@ struct MiniPlayer: View {
             .font(.system(size: 22)).foregroundStyle(.white)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(Color(white: 0.12).opacity(0.75), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+        .background(Color(white: 0.12).opacity(0.75), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
     }
 }
 
@@ -397,5 +403,20 @@ struct SongRow: View {
                 Text(trailing).font(.system(size: 14)).foregroundStyle(.secondary).monospacedDigit()
             }
         }
+    }
+}
+
+/// Flat colour at look = 1, translucent blurred tint (like iOS notifications) as look -> 0.
+struct ButtonBackground: View {
+    @EnvironmentObject var theme: Theme
+    let look: Double
+    let radius: CGFloat
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            shape.fill(.ultraThinMaterial).opacity(1 - look)
+            shape.fill(theme.btnColor.opacity(0.22 + 0.78 * look))
+        }
+        .overlay(shape.strokeBorder(.white.opacity(0.14 * (1 - look)), lineWidth: 0.5))
     }
 }

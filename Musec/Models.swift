@@ -70,12 +70,14 @@ final class Theme: ObservableObject {
     @Published var bgKind: String { didSet { UserDefaults.standard.set(bgKind, forKey: "bgKind") } }
     @Published var bgVersion = 0
     @Published var topBar: Color { didSet { UserDefaults.standard.set(topBar.hex, forKey: "topbar") } }
+    @Published var btnColor: Color { didSet { UserDefaults.standard.set(btnColor.hex, forKey: "btncolor") } }
     func setBG(_ k: String) { bgKind = k; bgVersion += 1 }
     init() {
         accent = Color(hex: UserDefaults.standard.string(forKey: "accent") ?? "FFFFFF")
         background = Color(hex: UserDefaults.standard.string(forKey: "bg") ?? "000000")
         bgKind = UserDefaults.standard.string(forKey: "bgKind") ?? "color"
         topBar = Color(hex: UserDefaults.standard.string(forKey: "topbar") ?? "1C1C1E")
+        btnColor = Color(hex: UserDefaults.standard.string(forKey: "btncolor") ?? "1A1A1A")
     }
 }
 

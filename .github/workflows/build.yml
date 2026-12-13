@@ -9,12 +9,16 @@ jobs:
       - run: xcodegen generate
       - name: Build unsigned
         run: |
+          set -o pipefail
           xcodebuild -project Musec.xcodeproj -scheme Musec -configuration Release \
             -sdk iphoneos -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Musec.app Payload/
           zip -r Musec.ipa Payload
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -40
       - uses: actions/upload-artifact@v4
         with:
           name: Musec-ipa
